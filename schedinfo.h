@@ -39,5 +39,6 @@ struct sched_event {
 
 #define NGROUP        8
 #define BASE_QUANTUM  2
+#define LOTTERY_SEED  0     // 0 = seed from the CPU timestamp counter at first draw
 
 #endif

@@ -112,13 +112,62 @@ pick_q2(void)
   return 0;
 }
 
-// Q3: placeholder (plain round robin). Part 3 replaces it with the lottery.
+// ---- Q3: Lottery scheduling ----
+// PRNG: xorshift32. Seeded at the first draw from rdtsc (or LOTTERY_SEED if
+// non-zero), so every boot gives a different sequence.
+static uint rng_state;
+
+static inline uint
+rdtsc32(void)
+{
+  uint lo, hi;
+  asm volatile("rdtsc" : "=a"(lo), "=d"(hi));
+  return lo;
+}
+
+static uint
+rand_next(void)
+{
+  uint x = rng_state;
+
+  if(x == 0){
+    x = LOTTERY_SEED ? LOTTERY_SEED : (rdtsc32() ^ (ticks << 8) ^ 0x9E3779B9);
+    if(x == 0)
+      x = 1;
+  }
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  rng_state = x;
+  return x;
+}
+
 static struct proc*
 pick_q3(void)
 {
-  return pick_rr(3);
-}
+  struct proc *p, *only = 0;
+  int total = 0, n = 0, win;
 
+  for(p = ptable.proc; p < &ptable.proc[NPROC]; p++)
+    if(p->state == RUNNABLE && p->queue == 3){
+      total += p->tickets;
+      n++;
+      only = p;
+    }
+  if(n == 0)
+    return 0;                       // nobody ready: no lottery
+  if(n == 1)
+    return only;                    // single process: just run it
+
+  win = (int)(rand_next() % (uint)total) + 1;   // winning ticket in 1..total
+  for(p = ptable.proc; p < &ptable.proc[NPROC]; p++)
+    if(p->state == RUNNABLE && p->queue == 3){
+      win -= p->tickets;            // tickets are never reduced
+      if(win <= 0)
+        return p;
+    }
+  return only;
+}
 // Strict priority between queues: first non-empty queue wins.
 static struct proc*
 pickproc(void)
