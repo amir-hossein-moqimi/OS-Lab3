@@ -187,6 +187,7 @@ UPROGS=\
 	_test_attr\
 	_schedtrace\
 	_test_q0\
+	_test_q1\
 
 
 fs.img: mkfs README $(UPROGS)
