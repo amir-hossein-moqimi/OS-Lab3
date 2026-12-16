@@ -37,4 +37,7 @@ struct sched_event {
   int to_queue;
 };
 
+#define NGROUP        8
+#define BASE_QUANTUM  2
+
 #endif

@@ -126,6 +126,7 @@ int             setqueue(int, int);
 int             setschedattr(int, int, int);
 int             getschedinfo(int, struct sched_info*);
 void            schedexec(void);
+int             schedtick(void);
 
 // swtch.S
 void            swtch(struct context**, struct context*);

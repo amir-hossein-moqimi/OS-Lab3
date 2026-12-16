@@ -36,6 +36,8 @@ idtinit(void)
 void
 trap(struct trapframe *tf)
 {
+  int resched = 0;
+  
   if(tf->trapno == T_SYSCALL){
     if(myproc()->killed)
       exit();
@@ -55,6 +57,8 @@ trap(struct trapframe *tf)
       release(&tickslock);
     }
     lapiceoi();
+    if(cpuid() == 0)
+      resched = schedtick();
     break;
   case T_IRQ0 + IRQ_IDE:
     ideintr();
@@ -102,8 +106,8 @@ trap(struct trapframe *tf)
 
   // Force process to give up CPU on clock tick.
   // If interrupts were on while locks held, would need to check nlock.
-  if(myproc() && myproc()->state == RUNNING &&
-     tf->trapno == T_IRQ0+IRQ_TIMER)
+    if(myproc() && myproc()->state == RUNNING &&
+     tf->trapno == T_IRQ0+IRQ_TIMER && resched)
     yield();
 
   // Check if the process has been killed since we yielded

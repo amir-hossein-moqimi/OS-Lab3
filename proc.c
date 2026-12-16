@@ -16,6 +16,151 @@ struct {
 static struct proc *initproc;
 static uint enq_clock;
 
+// ---------------- ViceOS: multilevel scheduler core ----------------
+// Everything below runs with ptable.lock held.
+
+static int last_group = -1;    // Q2: group served last (round robin over groups)
+
+// Hooks filled in by Part 3 (Aging / Boost). Empty for now.
+static void schedpromote(void) { }
+static void endboost(struct proc *p) { }
+
+// Length of one turn in ticks.
+static int
+quantum_of(struct proc *p)
+{
+  if(p->boosted)
+    return 1;
+  if(p->queue == 1)
+    return BASE_QUANTUM * p->weight;   // Weighted Round Robin
+  return 1;
+}
+
+// Is runnable process a more urgent than the running process cur?
+static int
+moreurgent(struct proc *a, struct proc *cur)
+{
+  if(a->queue != cur->queue)
+    return a->queue < cur->queue;
+  if(a->queue == 0){
+    if(a->boosted != cur->boosted)
+      return a->boosted;
+    if(!a->boosted && a->priority != cur->priority)
+      return a->priority < cur->priority;
+  }
+  return 0;
+}
+
+// Q0: boosted first (FIFO by boost_seq), then smallest priority, then RR order.
+static struct proc*
+pick_q0(void)
+{
+  struct proc *p, *best = 0;
+
+  for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
+    if(p->state != RUNNABLE || p->queue != 0)
+      continue;
+    if(best == 0){
+      best = p;
+    } else if(p->boosted != best->boosted){
+      if(p->boosted)
+        best = p;
+    } else if(p->boosted){
+      if(p->boost_seq < best->boost_seq)
+        best = p;
+    } else if(p->priority < best->priority ||
+              (p->priority == best->priority && p->enq_seq < best->enq_seq)){
+      best = p;
+    }
+  }
+  return best;
+}
+
+// Plain round robin inside queue q: smallest enq_seq.
+static struct proc*
+pick_rr(int q)
+{
+  struct proc *p, *best = 0;
+
+  for(p = ptable.proc; p < &ptable.proc[NPROC]; p++)
+    if(p->state == RUNNABLE && p->queue == q)
+      if(best == 0 || p->enq_seq < best->enq_seq)
+        best = p;
+  return best;
+}
+
+// Q2: stage 1 = next group (round robin) that has a runnable process,
+//     stage 2 = round robin inside that group.
+static struct proc*
+pick_q2(void)
+{
+  struct proc *p, *best;
+  int i, g;
+
+  for(i = 1; i <= NGROUP; i++){
+    g = (last_group + i) % NGROUP;
+    best = 0;
+    for(p = ptable.proc; p < &ptable.proc[NPROC]; p++)
+      if(p->state == RUNNABLE && p->queue == 2 && p->group_id == g)
+        if(best == 0 || p->enq_seq < best->enq_seq)
+          best = p;
+    if(best){
+      last_group = g;
+      return best;
+    }
+  }
+  return 0;
+}
+
+// Q3: placeholder (plain round robin). Part 3 replaces it with the lottery.
+static struct proc*
+pick_q3(void)
+{
+  return pick_rr(3);
+}
+
+// Strict priority between queues: first non-empty queue wins.
+static struct proc*
+pickproc(void)
+{
+  struct proc *p;
+
+  if((p = pick_q0()) != 0) return p;
+  if((p = pick_rr(1)) != 0) return p;
+  if((p = pick_q2()) != 0) return p;
+  return pick_q3();
+}
+
+// Called from trap() on every timer tick (CPU 0). Returns 1 if the running
+// process must give up the CPU at this safe point.
+int
+schedtick(void)
+{
+  struct proc *p, *cur = myproc();
+  int yieldnow = 0;
+
+  acquire(&ptable.lock);
+  schedpromote();                       // counters / Aging / Boost (Part 3)
+  if(cur && cur->state == RUNNING){
+    cur->cpu_ticks++;
+    cur->quantum_left--;
+    if(cur->quantum_left <= 0){
+      if(cur->boosted)
+        endboost(cur);
+      yieldnow = 1;
+    } else {
+      // a more urgent process became runnable: preempt now
+      for(p = ptable.proc; p < &ptable.proc[NPROC]; p++)
+        if(p->state == RUNNABLE && moreurgent(p, cur)){
+          yieldnow = 1;
+          break;
+        }
+    }
+  }
+  release(&ptable.lock);
+  return yieldnow;
+}
+
 int nextpid = 1;
 extern void forkret(void);
 extern void trapret(void);
@@ -357,35 +502,28 @@ scheduler(void)
   struct proc *p;
   struct cpu *c = mycpu();
   c->proc = 0;
-  
+
   for(;;){
     // Enable interrupts on this processor.
     sti();
 
-    // Loop over process table looking for process to run.
     acquire(&ptable.lock);
-    for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
-      if(p->state != RUNNABLE)
-        continue;
-
-      // Switch to chosen process.  It is the process's job
-      // to release ptable.lock and then reacquire it
-      // before jumping back to us.
+    p = pickproc();
+    if(p != 0){
       c->proc = p;
       switchuvm(p);
       p->state = RUNNING;
-
+      p->quantum_left = quantum_of(p);
+      p->wait_queue = 0;                // starts running: both waits reset
+      p->wait_cont = 0;
       schedlog(EV_DISPATCH, p->pid, p->queue, p->queue);
 
       swtch(&(c->scheduler), p->context);
       switchkvm();
 
-      // Process is done running for now.
-      // It should have changed its p->state before coming back.
       c->proc = 0;
     }
     release(&ptable.lock);
-
   }
 }
 
