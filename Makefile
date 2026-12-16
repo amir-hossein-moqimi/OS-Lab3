@@ -198,6 +198,7 @@ UPROGS=\
 	_test_multi\
 	_test_starve\
 	_test_aging_sleep\
+	_test_boost_order\
 
 
 fs.img: mkfs README $(UPROGS)

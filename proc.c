@@ -23,6 +23,33 @@ static int last_group = -1;    // Q2: group served last (round robin over groups
 
 // Hooks filled in by Part 3 (Aging / Boost). Empty for now.
 // Every tick: update waiting counters, then Aging.
+static uint boost_clock;      // FIFO order of Boost entries
+
+static void
+startboost(struct proc *p)
+{
+  schedlog(EV_BOOST_START, p->pid, p->queue, 0);
+  p->boost_prev_queue = p->queue;     // queue to restore afterwards
+  p->queue = 0;                       // temporarily in Q0; priority is untouched
+  p->boosted = 1;
+  p->boost_seq = ++boost_clock;
+  p->boost_count++;
+}
+
+static void
+endboost(struct proc *p)
+{
+  if(!p->boosted)
+    return;
+  schedlog(EV_BOOST_END, p->pid, 0, p->boost_prev_queue);
+  p->queue = p->boost_prev_queue;
+  p->boosted = 0;
+  p->wait_queue = 0;                  // waits restart from zero
+  p->wait_cont = 0;
+  if(p->state == RUNNABLE)
+    p->enq_seq = ++enq_clock;
+}
+
 static void
 schedpromote(void)
 {
@@ -35,7 +62,20 @@ schedpromote(void)
       p->wait_cont++;
     }
 
-  // (Boost trigger goes here - Mission 09)
+#if BOOST_ENABLED
+  // 2. Boost: wait_cont reached BOOST_THRESHOLD. Several in one tick are
+  //    admitted in ascending PID order (so FIFO order breaks ties by PID).
+  for(;;){
+    struct proc *c = 0;
+    for(p = ptable.proc; p < &ptable.proc[NPROC]; p++)
+      if(p->state == RUNNABLE && !p->boosted && p->wait_cont >= BOOST_THRESHOLD)
+        if(c == 0 || p->pid < c->pid)
+          c = p;
+    if(c == 0)
+      break;
+    startboost(c);
+  }
+#endif
 
 #if AGING_ENABLED
   // 3. Aging: one queue up after AGING_THRESHOLD ticks of waiting in this queue
@@ -49,7 +89,7 @@ schedpromote(void)
       p->enq_seq = ++enq_clock;       // joins the new queue at the end
     }
 #endif
-}static void endboost(struct proc *p) { }
+}
 
 // Length of one turn in ticks.
 static int
@@ -500,7 +540,8 @@ exit(void)
   curproc->cwd = 0;
 
   acquire(&ptable.lock);
-
+  if(curproc->boosted)
+    endboost(curproc);            // log BOOST_END on termination
   // Parent might be sleeping in wait().
   wakeup1(curproc->parent);
 
@@ -688,6 +729,8 @@ sleep(void *chan, struct spinlock *lk)
   p->state = SLEEPING;
   p->wait_queue = 0;              // time spent sleeping is not waiting for CPU
   p->wait_cont = 0;
+  if(p->boosted)
+    endboost(p);                  // sleeping ends the special turn
 
   sched();
 
