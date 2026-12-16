@@ -21,13 +21,14 @@ main(int argc, char *argv[])
     // in priority order gets the CPU
     for(i = 0; i < 3; i++)
       pids[i] = spawn(0, prio[i], 1, 0, 10, 0, t0 + 60 * (i + 1));
-    t1 = t0 + 200;
+    t1 = t0 + 190;
   } else {
     for(i = 0; i < 3; i++)
       pids[i] = spawn(0, 2, 1, 0, 10, 0, t0 + 30);
-    t1 = t0 + 40;
+    t1 = t0 + 35;
   }
-  sleep(t1 - uptime());
+  for(i = 0; i < 3; i++)       // wait(), not sleep(): sleep() wakes the parent
+    wait();                    // (Q0) every tick and pollutes the trace
   load_trace();
 
   printf(1, "=== Mission 02, experiment %d ===\n", mode);
@@ -38,7 +39,5 @@ main(int argc, char *argv[])
   for(i = 0; i < 3; i++)
     printf(1, "PID %d: cpu=%d ticks, dispatches=%d\n", pids[i],
            cpu_time(pids[i], t0, t1), count_disp(pids[i], t0, t1));
-  for(i = 0; i < 3; i++)
-    wait();
   exit();
 }

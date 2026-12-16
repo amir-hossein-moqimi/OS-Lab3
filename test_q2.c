@@ -43,9 +43,11 @@ main(int argc, char *argv[])
 
   if(mode == 1){
     for(i = 0; i < 6; i++)
-      pids[i] = spawn(2, 5, 1, grp1[i], 10, 0, 0);
-    t1 = t0 + 144;
-    sleep(144);
+      pids[i] = spawn(2, 5, 1, grp1[i], 10, 0, t0 + 150);
+    for(i = 0; i < 6; i++)     // wait(), not sleep(): see test_q1.c
+      wait();
+    t0 += 6;                   // skip start-up ticks
+    t1 = t0 + 132;
     load_trace();
     printf(1, "=== Mission 04, experiment 1 ===\n");
     print_order(t0, t0 + 24, 24);
@@ -59,11 +61,11 @@ main(int argc, char *argv[])
       printf(1, ")\n");
     }
     group_line(pids, grp1, 6, t0, t1);       // expect ~50 / 50
-    kill_wait(pids, 6);
   } else {
     for(i = 0; i < 4; i++)
-      pids[i] = spawn(2, 5, 1, grp2[i], 10, grp2[i] == 2 ? 60 : 0, 0);
-    sleep(140);
+      pids[i] = spawn(2, 5, 1, grp2[i], 10, grp2[i] == 2 ? 60 : 0, t0 + 140);
+    for(i = 0; i < 4; i++)
+      wait();
     load_trace();
     printf(1, "=== Mission 04, experiment 2 ===\n");
     printf(1, " group 2 asleep  [+5,+55):\n");
@@ -72,7 +74,6 @@ main(int argc, char *argv[])
     print_order(t0 + 60, t0 + 80, 20);
     printf(1, " both active     [+70,+130):\n");
     group_line(pids, grp2, 4, t0 + 70, t0 + 130);    // expect ~50 / 50
-    kill_wait(pids, 4);
   }
   exit();
 }
