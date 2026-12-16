@@ -190,6 +190,7 @@ UPROGS=\
 	_test_q1\
 	_test_q2\
 	_test_q3\
+	_test_multi\
 
 
 fs.img: mkfs README $(UPROGS)
