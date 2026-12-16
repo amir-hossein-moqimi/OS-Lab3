@@ -41,4 +41,14 @@ struct sched_event {
 #define BASE_QUANTUM  2
 #define LOTTERY_SEED  0     // 0 = seed from the CPU timestamp counter at first draw
 
+// ---- ViceOS versions ----
+// 1 = no Aging, no Boost; 2 = Aging only; 3 = Aging + Boost
+#ifndef VICEOS_VERSION
+#define VICEOS_VERSION 3
+#endif
+#define AGING_ENABLED   (VICEOS_VERSION >= 2)
+#define BOOST_ENABLED   (VICEOS_VERSION >= 3)
+#define AGING_THRESHOLD 100
+#define BOOST_THRESHOLD 250
+
 #endif
