@@ -1,5 +1,7 @@
 struct stat;
 struct rtcdate;
+struct sched_info;
+struct sched_event;
 
 // system calls
 int fork(void);
@@ -23,6 +25,12 @@ int getpid(void);
 char* sbrk(int);
 int sleep(int);
 int uptime(void);
+int setqueue(int, int);
+int setpriority(int, int);
+int setweight(int, int);
+int setgroup(int, int);
+int settickets(int, int);
+int getschedinfo(int, struct sched_info*);
 
 // ulib.c
 int stat(const char*, struct stat*);

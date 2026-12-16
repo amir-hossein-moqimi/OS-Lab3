@@ -5,6 +5,7 @@ struct inode;
 struct pipe;
 struct proc;
 struct rtcdate;
+struct sched_info;
 struct spinlock;
 struct sleeplock;
 struct stat;
@@ -120,6 +121,10 @@ void            userinit(void);
 int             wait(void);
 void            wakeup(void*);
 void            yield(void);
+int             setqueue(int, int);
+int             setschedattr(int, int, int);
+int             getschedinfo(int, struct sched_info*);
+void            schedexec(void);
 
 // swtch.S
 void            swtch(struct context**, struct context*);

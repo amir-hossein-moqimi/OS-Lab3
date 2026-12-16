@@ -6,6 +6,7 @@
 #include "x86.h"
 #include "proc.h"
 #include "spinlock.h"
+#include "schedinfo.h"
 
 struct {
   struct spinlock lock;
@@ -13,6 +14,7 @@ struct {
 } ptable;
 
 static struct proc *initproc;
+static uint enq_clock;
 
 int nextpid = 1;
 extern void forkret(void);
@@ -88,6 +90,22 @@ allocproc(void)
 found:
   p->state = EMBRYO;
   p->pid = nextpid++;
+  p->queue = DEFAULT_QUEUE;
+  p->priority = DEFAULT_PRIORITY;
+  p->weight = DEFAULT_WEIGHT;
+  p->group_id = DEFAULT_GROUP;
+  p->tickets = DEFAULT_TICKETS;
+  p->quantum_left = 0;
+  p->enq_seq = 0;
+  p->wait_queue = 0;
+  p->wait_cont = 0;
+  p->cpu_ticks = 0;
+  p->boosted = 0;
+  p->boost_prev_queue = DEFAULT_QUEUE;
+  p->boost_seq = 0;
+  p->aging_count = 0;
+  p->boost_count = 0;
+  p->sysrole = ROLE_NORMAL;
 
   release(&ptable.lock);
 
@@ -148,6 +166,10 @@ userinit(void)
   // because the assignment might not be atomic.
   acquire(&ptable.lock);
 
+  p->queue = 0;                 // init -> Q0, priority 0
+  p->priority = 0;
+  p->sysrole = ROLE_INIT;
+  p->enq_seq = ++enq_clock;
   p->state = RUNNABLE;
 
   release(&ptable.lock);
@@ -214,6 +236,16 @@ fork(void)
 
   acquire(&ptable.lock);
 
+  // inherit scheduling attributes (NOT statistics); a boosted parent
+  // passes on its normal (pre-boost) queue
+  np->queue = curproc->boosted ? curproc->boost_prev_queue : curproc->queue;
+  np->priority = curproc->priority;
+  np->weight = curproc->weight;
+  np->group_id = curproc->group_id;
+  np->tickets = curproc->tickets;
+  // children of init/shell/helper are "helpers" until they exec
+  np->sysrole = (curproc->sysrole == ROLE_NORMAL) ? ROLE_NORMAL : ROLE_HELPER;
+  np->enq_seq = ++enq_clock;
   np->state = RUNNABLE;
 
   release(&ptable.lock);
@@ -387,6 +419,7 @@ yield(void)
 {
   acquire(&ptable.lock);  //DOC: yieldlock
   myproc()->state = RUNNABLE;
+  myproc()->enq_seq = ++enq_clock;
   sched();
   release(&ptable.lock);
 }
@@ -460,8 +493,10 @@ wakeup1(void *chan)
   struct proc *p;
 
   for(p = ptable.proc; p < &ptable.proc[NPROC]; p++)
-    if(p->state == SLEEPING && p->chan == chan)
+    if(p->state == SLEEPING && p->chan == chan){
       p->state = RUNNABLE;
+      p->enq_seq = ++enq_clock;
+    }
 }
 
 // Wake up all processes sleeping on chan.
@@ -486,8 +521,10 @@ kill(int pid)
     if(p->pid == pid){
       p->killed = 1;
       // Wake process from sleep if necessary.
-      if(p->state == SLEEPING)
+      if(p->state == SLEEPING){
         p->state = RUNNABLE;
+        p->enq_seq = ++enq_clock;
+      }
       release(&ptable.lock);
       return 0;
     }
@@ -531,4 +568,122 @@ procdump(void)
     }
     cprintf("\n");
   }
+}
+
+
+// caller must hold ptable.lock
+static struct proc*
+findproc(int pid)
+{
+  struct proc *p;
+
+  if(pid <= 0)
+    return 0;
+  for(p = ptable.proc; p < &ptable.proc[NPROC]; p++)
+    if(p->pid == pid && p->state != UNUSED && p->state != ZOMBIE)
+      return p;
+  return 0;
+}
+
+int
+setqueue(int pid, int queue)
+{
+  struct proc *p;
+
+  if(queue < 0 || queue >= NQUEUE)
+    return -1;
+  acquire(&ptable.lock);
+  p = findproc(pid);
+  if(p == 0 || p->boosted){          // unknown pid, or boosted process: error
+    release(&ptable.lock);
+    return -1;
+  }
+  if(p->queue != queue){             // same queue: nothing changes
+    p->queue = queue;
+    p->wait_queue = 0;               // wait_cont is kept
+    if(p->state == RUNNABLE)
+      p->enq_seq = ++enq_clock;      // goes to the end of the new queue's order
+  }
+  release(&ptable.lock);
+  return 0;
+}
+
+int
+setschedattr(int pid, int which, int val)
+{
+  struct proc *p;
+  int lo, hi;
+
+  switch(which){
+  case ATTR_PRIORITY: lo = 0; hi = 9;   break;
+  case ATTR_WEIGHT:   lo = 1; hi = 4;   break;
+  case ATTR_GROUP:    lo = 0; hi = 7;   break;
+  case ATTR_TICKETS:  lo = 1; hi = 100; break;
+  default: return -1;
+  }
+  if(val < lo || val > hi)
+    return -1;
+
+  acquire(&ptable.lock);
+  p = findproc(pid);
+  if(p == 0){
+    release(&ptable.lock);
+    return -1;
+  }
+  switch(which){
+  case ATTR_PRIORITY: p->priority = val; break;
+  case ATTR_WEIGHT:   p->weight = val;   break;   // takes effect from next dispatch
+  case ATTR_TICKETS:  p->tickets = val;  break;
+  case ATTR_GROUP:
+    if(p->group_id != val){
+      p->group_id = val;
+      if(p->state == RUNNABLE)
+        p->enq_seq = ++enq_clock;        // joins new group at the end
+    }
+    break;
+  }
+  release(&ptable.lock);
+  return 0;
+}
+
+int
+getschedinfo(int pid, struct sched_info *out)
+{
+  struct proc *p;
+
+  acquire(&ptable.lock);
+  p = findproc(pid);
+  if(p == 0){
+    release(&ptable.lock);
+    return -1;
+  }
+  out->queue = p->queue;
+  out->priority = p->priority;
+  out->weight = p->weight;
+  out->group_id = p->group_id;
+  out->tickets = p->tickets;
+  release(&ptable.lock);
+  return 0;
+}
+
+// Called by exec() after a successful exec.
+// shell:  child of init exec'ing "sh"   -> stays in Q0/prio 0 (role SHELL)
+// helper: child of init/shell exec'ing anything else -> Q2, default priority
+void
+schedexec(void)
+{
+  struct proc *p = myproc();
+
+  acquire(&ptable.lock);
+  if(p->sysrole == ROLE_HELPER){
+    if(p->parent && p->parent->pid == 1 && strncmp(p->name, "sh", 3) == 0){
+      p->sysrole = ROLE_SHELL;
+    } else {
+      p->sysrole = ROLE_NORMAL;
+      p->queue = DEFAULT_QUEUE;
+      p->priority = DEFAULT_PRIORITY;
+      p->wait_queue = 0;
+    }
+  }
+  release(&ptable.lock);
 }

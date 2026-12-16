@@ -20,3 +20,9 @@
 #define SYS_link   19
 #define SYS_mkdir  20
 #define SYS_close  21
+#define SYS_setqueue     22
+#define SYS_setpriority  23
+#define SYS_setweight    24
+#define SYS_setgroup     25
+#define SYS_settickets   26
+#define SYS_getschedinfo 27

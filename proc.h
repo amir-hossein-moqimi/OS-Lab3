@@ -34,6 +34,8 @@ struct context {
 
 enum procstate { UNUSED, EMBRYO, SLEEPING, RUNNABLE, RUNNING, ZOMBIE };
 
+enum sysrole { ROLE_NORMAL, ROLE_INIT, ROLE_SHELL, ROLE_HELPER };
+
 // Per-process state
 struct proc {
   uint sz;                     // Size of process memory (bytes)
@@ -49,7 +51,28 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+
+  // ---- ViceOS scheduling attributes ----
+  int queue;               // 0..3
+  int priority;            // 0..9 (smaller = more important)
+  int weight;              // 1..4
+  int group_id;            // 0..7
+  int tickets;             // 1..100
+  // ---- scheduler bookkeeping ----
+  int quantum_left;        // ticks left in current slice
+  uint enq_seq;            // round-robin order (smaller = earlier)
+  uint wait_queue;         // Queue Waiting Time
+  uint wait_cont;          // Continuous Waiting Time
+  uint cpu_ticks;          // total ticks run
+  int boosted;             // 1 while in Boost
+  int boost_prev_queue;    // queue restored after Boost
+  uint boost_seq;          // FIFO order among boosted procs
+  int aging_count;
+  int boost_count;
+  enum sysrole sysrole;    // init / shell / shell-helper / normal
 };
+
+
 
 // Process memory is laid out contiguously, low addresses first:
 //   text
