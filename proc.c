@@ -22,8 +22,34 @@ static uint enq_clock;
 static int last_group = -1;    // Q2: group served last (round robin over groups)
 
 // Hooks filled in by Part 3 (Aging / Boost). Empty for now.
-static void schedpromote(void) { }
-static void endboost(struct proc *p) { }
+// Every tick: update waiting counters, then Aging.
+static void
+schedpromote(void)
+{
+  struct proc *p;
+
+  // 1. RUNNABLE processes wait one more tick in both counters
+  for(p = ptable.proc; p < &ptable.proc[NPROC]; p++)
+    if(p->state == RUNNABLE){
+      p->wait_queue++;
+      p->wait_cont++;
+    }
+
+  // (Boost trigger goes here - Mission 09)
+
+#if AGING_ENABLED
+  // 3. Aging: one queue up after AGING_THRESHOLD ticks of waiting in this queue
+  for(p = ptable.proc; p < &ptable.proc[NPROC]; p++)
+    if(p->state == RUNNABLE && !p->boosted && p->queue > 0 &&
+       p->wait_queue >= AGING_THRESHOLD){
+      schedlog(EV_AGING, p->pid, p->queue, p->queue - 1);
+      p->queue--;
+      p->wait_queue = 0;              // wait_cont is kept
+      p->aging_count++;
+      p->enq_seq = ++enq_clock;       // joins the new queue at the end
+    }
+#endif
+}static void endboost(struct proc *p) { }
 
 // Length of one turn in ticks.
 static int
@@ -660,6 +686,8 @@ sleep(void *chan, struct spinlock *lk)
   // Go to sleep.
   p->chan = chan;
   p->state = SLEEPING;
+  p->wait_queue = 0;              // time spent sleeping is not waiting for CPU
+  p->wait_cont = 0;
 
   sched();
 
