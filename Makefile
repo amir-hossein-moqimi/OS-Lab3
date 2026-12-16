@@ -29,6 +29,7 @@ OBJS = \
 	vectors.o\
 	vm.o\
 
+
 # Cross-compiling (e.g., on Mac OS X)
 # TOOLPREFIX = i386-jos-elf
 
@@ -185,6 +186,8 @@ UPROGS=\
 	_getinfo\
 	_test_attr\
 	_schedtrace\
+	_test_q0\
+
 
 fs.img: mkfs README $(UPROGS)
 	./mkfs fs.img README $(UPROGS)
