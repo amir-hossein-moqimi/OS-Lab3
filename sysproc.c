@@ -150,3 +150,18 @@ sys_getschedinfo(void)
   memmove(info, &tmp, sizeof(tmp));
   return 0;
 }
+
+int
+sys_getschedtrace(void)
+{
+  struct sched_event *ev;
+  int max;
+
+  if(argint(1, &max) < 0 || max < 0)
+    return -1;
+  if(max > SCHED_TRACE_SIZE)
+    max = SCHED_TRACE_SIZE;
+  if(argptr(0, (char**)&ev, max * sizeof(*ev)) < 0)
+    return -1;
+  return schedlogread(ev, max);
+}

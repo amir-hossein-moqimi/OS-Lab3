@@ -22,4 +22,19 @@ struct sched_info {
   int tickets;
 };
 
+#define SCHED_TRACE_SIZE  4096
+
+#define EV_DISPATCH    1
+#define EV_AGING       2
+#define EV_BOOST_START 3
+#define EV_BOOST_END   4
+
+struct sched_event {
+  int tick;
+  int pid;
+  int type;
+  int from_queue;
+  int to_queue;
+};
+
 #endif

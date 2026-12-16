@@ -26,3 +26,4 @@
 #define SYS_setgroup     25
 #define SYS_settickets   26
 #define SYS_getschedinfo 27
+#define SYS_getschedtrace 28

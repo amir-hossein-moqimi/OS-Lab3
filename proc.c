@@ -375,6 +375,8 @@ scheduler(void)
       switchuvm(p);
       p->state = RUNNING;
 
+      schedlog(EV_DISPATCH, p->pid, p->queue, p->queue);
+
       swtch(&(c->scheduler), p->context);
       switchkvm();
 

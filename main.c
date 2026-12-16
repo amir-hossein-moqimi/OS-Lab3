@@ -27,6 +27,7 @@ main(void)
   consoleinit();   // console hardware
   uartinit();      // serial port
   pinit();         // process table
+  schedloginit();  // scheduler event log
   tvinit();        // trap vectors
   binit();         // buffer cache
   fileinit();      // file table

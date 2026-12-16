@@ -15,6 +15,7 @@ OBJS = \
 	picirq.o\
 	pipe.o\
 	proc.o\
+	schedlog.o\
 	sleeplock.o\
 	spinlock.o\
 	string.o\
@@ -183,6 +184,7 @@ UPROGS=\
 	_zombie\
 	_getinfo\
 	_test_attr\
+	_schedtrace\
 
 fs.img: mkfs README $(UPROGS)
 	./mkfs fs.img README $(UPROGS)

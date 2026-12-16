@@ -31,6 +31,7 @@ int setweight(int, int);
 int setgroup(int, int);
 int settickets(int, int);
 int getschedinfo(int, struct sched_info*);
+int getschedtrace(struct sched_event*, int);
 
 // ulib.c
 int stat(const char*, struct stat*);
