@@ -44,8 +44,9 @@ spawn(int q, int prio, int weight, int group, int tickets, int delay, int deadli
 }
 
 // Parent sets the child's attributes (child never touches them).
+// The child burns CPU until uptime() reaches `deadline` (0 = forever).
 static inline int
-spawn_by_parent(int q, int prio, int weight, int group, int tickets)
+spawn_by_parent(int q, int prio, int weight, int group, int tickets, int deadline)
 {
   int pid = fork();
 
@@ -54,8 +55,9 @@ spawn_by_parent(int q, int prio, int weight, int group, int tickets)
     exit();
   }
   if(pid == 0){
-    for(;;)
+    while(deadline == 0 || uptime() < deadline)
       ;
+    exit();
   }
   setqueue(pid, q);
   setpriority(pid, prio);
@@ -63,6 +65,15 @@ spawn_by_parent(int q, int prio, int weight, int group, int tickets)
   setgroup(pid, group);
   settickets(pid, tickets);
   return pid;
+}
+
+// Spin until the next timer tick starts (so a burst of forks lands in one tick).
+static inline void
+align_tick(void)
+{
+  int s = uptime();
+  while(uptime() == s)
+    ;
 }
 
 static inline void
