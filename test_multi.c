@@ -38,7 +38,19 @@ main(int argc, char *argv[])
     printf(1, "=== Mission 06, experiment 1 ===\n");
     print_segments(t0 + 4, t0 + 125);
   } else if(mode == 2){
-    a = spawn(3, 2, 3, 5, 40, 0, t0 + 80);  // Q3, prio 2, weight 3, group 5, tickets 40
+    // A: prio 2, weight 3, group 5, tickets 40. It moves itself to Q3 as the
+    // LAST step: in Q3 it starves behind B, so nothing may be left to set.
+    a = fork();
+    if(a == 0){
+      setpriority(getpid(), 2);
+      setweight(getpid(), 3);
+      setgroup(getpid(), 5);
+      settickets(getpid(), 40);
+      setqueue(getpid(), 3);
+      while(uptime() < t0 + 80)
+        ;
+      exit();
+    }
     b = spawn(1, 5, 1, 0, 10, 0, t0 + 80);  // Q1 background, weight 1
     sleep(5);                               // let both set their attributes
     getschedinfo(a, &before);
